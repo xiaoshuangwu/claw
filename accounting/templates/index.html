@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>自助记账</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- 顶部导航 -->
+<header class="header">
+    <h1>💰 自助记账</h1>
+    <div class="header-actions">
+        <button class="btn btn-sm" onclick="initRecurring()" title="初始化周期账单">🔄</button>
+        <button class="btn btn-sm" onclick="showImportDialog()" title="导入Excel">📥</button>
+        <button class="btn btn-sm" onclick="exportExcel()" title="导出Excel">📤</button>
+    </div>
+</header>
+
+<!-- Tab 切换 -->
+<nav class="tab-nav">
+    <button class="tab active" data-tab="dashboard">📊 概览</button>
+    <button class="tab" data-tab="record">✏️ 记账</button>
+    <button class="tab" data-tab="list">📋 明细</button>
+    <button class="tab" data-tab="accounts">💳 账户</button>
+    <button class="tab" data-tab="budget">🎯 预算</button>
+    <button class="tab" data-tab="recurring">🔁 周期</button>
+    <button class="tab" data-tab="category">🏷️ 分类</button>
+</nav>
+
+<!-- ========== 仪表盘 Tab ========== -->
+<section id="tab-dashboard" class="tab-content active">
+    <div class="month-selector">
+        <button onclick="changeMonth(-1)">◀</button>
+        <span class="current-month" id="display-month"></span>
+        <button onclick="changeMonth(1)">▶</button>
+        <button class="btn btn-sm" onclick="goCurrentMonth()">本月</button>
+    </div>
+
+    <!-- 收支概览卡片 -->
+    <div class="summary-cards">
+        <div class="card income-card">
+            <div class="card-label">收入</div>
+            <div class="card-value" id="summary-income">0.00</div>
+        </div>
+        <div class="card expense-card">
+            <div class="card-label">支出</div>
+            <div class="card-value" id="summary-expense">0.00</div>
+        </div>
+        <div class="card balance-card">
+            <div class="card-label">结余</div>
+            <div class="card-value" id="summary-balance">0.00</div>
+        </div>
+        <div class="card avg-card">
+            <div class="card-label">日均支出</div>
+            <div class="card-value" id="summary-avg">0.00</div>
+        </div>
+        <div class="card networth-card">
+            <div class="card-label">净资产</div>
+            <div class="card-value" id="summary-networth">0.00</div>
+        </div>
+    </div>
+
+    <!-- 预算概览 -->
+    <div class="budget-overview-mini" id="budget-overview-mini"></div>
+
+    <!-- 图表 -->
+    <div class="charts-row">
+        <div class="chart-box">
+            <h3>收支趋势（近12月）</h3>
+            <canvas id="trendChart"></canvas>
+        </div>
+        <div class="chart-box">
+            <h3>本月支出构成</h3>
+            <canvas id="pieChart"></canvas>
+        </div>
+    </div>
+</section>
+
+<!-- ========== 记账 Tab ========== -->
+<section id="tab-record" class="tab-content">
+    <form id="record-form" class="record-form">
+        <input type="hidden" id="txn-id">
+        <div class="form-group">
+            <label>日期</label>
+            <input type="date" id="txn-date" required>
+        </div>
+        <div class="form-group type-toggle">
+            <label>类型</label>
+            <div class="toggle-buttons">
+                <button type="button" class="toggle-btn active" data-type="expense" onclick="switchType('expense')">🔴 支出</button>
+                <button type="button" class="toggle-btn" data-type="income" onclick="switchType('income')">🟢 收入</button>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>金额</label>
+            <input type="number" id="txn-amount" step="0.01" min="0.01" placeholder="0.00" required>
+        </div>
+        <div class="form-group">
+            <label>账户</label>
+            <select id="txn-account" class="form-select"></select>
+        </div>
+        <div class="form-group">
+            <label>分类</label>
+            <div id="category-grid" class="category-grid"></div>
+            <input type="hidden" id="txn-category" required>
+        </div>
+        <div class="form-group">
+            <label>备注</label>
+            <input type="text" id="txn-desc" placeholder="可选填写备注">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="submit-btn">💾 保存记录</button>
+    </form>
+</section>
+
+<!-- ========== 明细 Tab ========== -->
+<section id="tab-list" class="tab-content">
+    <div class="filter-bar">
+        <input type="month" id="filter-month" class="filter-input" onchange="loadTransactions()">
+        <select id="filter-type" class="filter-input" onchange="loadTransactions()">
+            <option value="">全部类型</option>
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+            <option value="transfer">转账</option>
+        </select>
+        <select id="filter-category" class="filter-input" onchange="loadTransactions()">
+            <option value="">全部分类</option>
+        </select>
+        <input type="text" id="filter-keyword" class="filter-input" placeholder="搜索备注..." oninput="debounceLoad()">
+    </div>
+    <div id="transaction-list" class="transaction-list"></div>
+    <div id="pagination" class="pagination"></div>
+</section>
+
+<!-- ========== 账户管理 Tab ========== -->
+<section id="tab-accounts" class="tab-content">
+    <div class="section-header">
+        <h2>💳 我的账户</h2>
+        <button class="btn btn-primary btn-sm" onclick="showTransferDialog()">↔️ 转账</button>
+    </div>
+    <div class="account-cards" id="account-cards"></div>
+    <div class="add-account-form card">
+        <h3>➕ 添加账户</h3>
+        <div class="form-row">
+            <input type="text" id="new-acc-name" placeholder="账户名称">
+            <input type="text" id="new-acc-icon" placeholder="图标" maxlength="2" style="width:60px">
+            <select id="new-acc-type">
+                <option value="cash">现金</option>
+                <option value="bank">储蓄卡</option>
+                <option value="credit">信用卡</option>
+                <option value="ewallet">电子钱包</option>
+            </select>
+            <input type="number" id="new-acc-balance" placeholder="初始余额" step="0.01" style="width:100px">
+            <button class="btn btn-primary" onclick="addAccount()">添加</button>
+        </div>
+    </div>
+</section>
+
+<!-- ========== 预算管理 Tab ========== -->
+<section id="tab-budget" class="tab-content">
+    <div class="month-selector">
+        <button onclick="changeBudgetMonth(-1)">◀</button>
+        <span class="current-month" id="display-budget-month"></span>
+        <button onclick="changeBudgetMonth(1)">▶</button>
+    </div>
+    <div id="budget-list"></div>
+    <div class="add-budget-form card">
+        <h3>➕ 设置预算</h3>
+        <div class="form-row">
+            <select id="new-budget-category"></select>
+            <input type="number" id="new-budget-amount" placeholder="预算金额" step="0.01" min="1">
+            <button class="btn btn-primary" onclick="addBudget()">设置</button>
+        </div>
+    </div>
+</section>
+
+<!-- ========== 周期账单 Tab ========== -->
+<section id="tab-recurring" class="tab-content">
+    <div class="section-header">
+        <h2>🔁 周期账单</h2>
+        <button class="btn btn-primary btn-sm" onclick="generateNow()">⚡ 立即生成</button>
+    </div>
+    <div id="recurring-list"></div>
+    <div class="add-recurring-form card">
+        <h3>➕ 添加周期账单</h3>
+        <div class="form-row">
+            <input type="text" id="new-rec-name" placeholder="名称(如:房租)">
+            <select id="new-rec-type"><option value="expense">支出</option><option value="income">收入</option></select>
+            <input type="number" id="new-rec-amount" placeholder="金额" step="0.01" min="1" style="width:90px">
+        </div>
+        <div class="form-row" style="margin-top:8px">
+            <select id="new-rec-freq">
+                <option value="monthly">每月</option>
+                <option value="weekly">每周</option>
+                <option value="daily">每天</option>
+                <option value="yearly">每年</option>
+            </select>
+            <input type="number" id="new-rec-day" placeholder="日/星期" value="1" min="1" max="31" style="width:80px">
+            <select id="new-rec-category"></select>
+            <select id="new-rec-account"></select>
+        </div>
+        <div class="form-row" style="margin-top:8px">
+            <input type="date" id="new-rec-start" style="flex:1">
+            <input type="date" id="new-rec-end" placeholder="结束日期(可选)" style="flex:1">
+            <button class="btn btn-primary" onclick="addRecurring()">添加</button>
+        </div>
+    </div>
+</section>
+
+<!-- ========== 分类管理 Tab ========== -->
+<section id="tab-category" class="tab-content">
+    <div class="category-manager">
+        <div class="category-section">
+            <h3>🟢 收入分类</h3>
+            <div id="income-categories" class="cat-list"></div>
+        </div>
+        <div class="category-section">
+            <h3>🔴 支出分类</h3>
+            <div id="expense-categories" class="cat-list"></div>
+        </div>
+        <div class="add-category-form card">
+            <h3>➕ 添加分类</h3>
+            <div class="form-row">
+                <input type="text" id="new-cat-name" placeholder="分类名称">
+                <input type="text" id="new-cat-icon" placeholder="图标" maxlength="2" style="width:60px">
+                <select id="new-cat-type">
+                    <option value="expense">支出</option>
+                    <option value="income">收入</option>
+                </select>
+                <button class="btn btn-primary" onclick="addCategory()">添加</button>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 导入对话框 -->
+<div id="import-dialog" class="dialog-overlay" style="display:none">
+    <div class="dialog">
+        <h3>📥 导入数据</h3>
+        <p>支持 Excel (.xlsx) 和 CSV (.csv) 格式</p>
+        <p class="hint">表格需包含列：日期、金额、类型(收入/支出)、分类、账户(可选)</p>
+        <input type="file" id="import-file" accept=".xlsx,.csv">
+        <div id="import-result" class="import-result"></div>
+        <div class="dialog-actions">
+            <button class="btn" onclick="closeImportDialog()">取消</button>
+            <button class="btn btn-primary" onclick="doImport()">开始导入</button>
+        </div>
+    </div>
+</div>
+
+<!-- 转账对话框 -->
+<div id="transfer-dialog" class="dialog-overlay" style="display:none">
+    <div class="dialog">
+        <h3>↔️ 账户转账</h3>
+        <div class="form-group">
+            <label>转出账户</label>
+            <select id="transfer-from"></select>
+        </div>
+        <div class="form-group">
+            <label>转入账户</label>
+            <select id="transfer-to"></select>
+        </div>
+        <div class="form-group">
+            <label>金额</label>
+            <input type="number" id="transfer-amount" step="0.01" min="0.01" placeholder="0.00">
+        </div>
+        <div class="form-group">
+            <label>日期</label>
+            <input type="date" id="transfer-date">
+        </div>
+        <div class="dialog-actions">
+            <button class="btn" onclick="closeTransferDialog()">取消</button>
+            <button class="btn btn-primary" onclick="doTransfer()">确认转账</button>
+        </div>
+    </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
